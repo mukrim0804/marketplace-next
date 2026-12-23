@@ -1,9 +1,10 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { LayoutGrid, Plus } from "lucide-react";
 import {
-  MARKETPLACE_CATEGORIES,
+  sortMarketplaceCategories,
   type MarketplaceCategory,
 } from "@/lib/marketplace";
 import { CATEGORY_ICONS } from "@/lib/categoryIcons";
@@ -21,6 +22,11 @@ export function CategorySidebar({
   totalCount,
   onSelectCategory,
 }: CategorySidebarProps) {
+  const sortedCategories = useMemo(
+    () => sortMarketplaceCategories(categoryCounts),
+    [categoryCounts]
+  );
+
   return (
     <>
       {/* Mobile / tablet horizontal category bar */}
@@ -49,7 +55,7 @@ export function CategorySidebar({
           </span>
         </button>
 
-        {MARKETPLACE_CATEGORIES.map((category) => {
+        {sortedCategories.map((category) => {
           const Icon = CATEGORY_ICONS[category];
           const count = categoryCounts[category] ?? 0;
           const active = selectedCategory === category;
@@ -134,7 +140,7 @@ export function CategorySidebar({
               </span>
             </button>
 
-            {MARKETPLACE_CATEGORIES.map((category) => {
+            {sortedCategories.map((category) => {
               const Icon = CATEGORY_ICONS[category];
               const count = categoryCounts[category] ?? 0;
               const active = selectedCategory === category;

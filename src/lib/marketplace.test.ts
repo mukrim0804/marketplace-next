@@ -7,6 +7,7 @@ import {
   formatRelativeTime,
   getSellerDisplayName,
   mergeListing,
+  sortMarketplaceCategories,
   validateImageMeta,
   validateListingInput,
   validateMessageInput,
@@ -140,4 +141,17 @@ test("formatRelativeTime and getSellerDisplayName format cleanly", () => {
   assert.equal(formatRelativeTime("2026-12-23T09:59:30Z", base), "Just now");
   assert.equal(formatRelativeTime("2026-12-23T09:00:00Z", base), "1h ago");
   assert.equal(getSellerDisplayName("alex.chen@example.com"), "Alex Chen");
+});
+
+test("sortMarketplaceCategories orders by item count descending then A-Z", () => {
+  const ordered = sortMarketplaceCategories({
+    Vehicles: 1,
+    Electronics: 2,
+    "Home Goods": 1,
+  });
+  assert.equal(ordered[0], "Electronics");
+  assert.equal(ordered[1], "Home Goods");
+  assert.equal(ordered[2], "Vehicles");
+  assert.equal(ordered[3], "Apparel");
+  assert.equal(ordered[4], "Classifieds");
 });

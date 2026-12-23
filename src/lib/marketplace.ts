@@ -328,6 +328,16 @@ export function mergeListing(
   );
 }
 
+export function sortMarketplaceCategories(
+  counts: Readonly<Record<string, number>>
+): MarketplaceCategory[] {
+  return [...MARKETPLACE_CATEGORIES].sort((a, b) => {
+    const countDiff = (counts[b] ?? 0) - (counts[a] ?? 0);
+    if (countDiff !== 0) return countDiff;
+    return a.localeCompare(b);
+  });
+}
+
 export function getSellerDisplayName(email: string): string {
   const localPart = email.split("@")[0] ?? "Seller";
   const words = localPart
