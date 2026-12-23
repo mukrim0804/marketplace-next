@@ -6,6 +6,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
+  CreditCard,
   ExternalLink,
   ImageOff,
   Loader2,
@@ -13,10 +14,14 @@ import {
   MapPin,
   MessageSquare,
   Send,
+  ShieldCheck,
   Tag,
 } from "lucide-react";
 import {
   MAX_MESSAGE_LENGTH,
+  MIN_STRIPE_CHECKOUT_CENTS,
+  calculateStripeAmounts,
+  formatCentsUsd,
   formatListingPrice,
   formatRelativeTime,
   getSellerDisplayName,
@@ -24,6 +29,8 @@ import {
   validateMessageInput,
   type MarketplaceListing,
   type MarketplaceMessage,
+  type MarketplaceOrder,
+  type SellerAccount,
 } from "@/lib/marketplace";
 import { MarketplaceHeader } from "./MarketplaceHeader";
 
@@ -37,12 +44,18 @@ export function ListingDetailClient() {
   const searchParams = useSearchParams();
   const listingId = typeof params.id === "string" ? params.id : "";
   const justCreated = searchParams.get("created") === "1";
+  const checkoutCancelled = searchParams.get("checkout") === "cancelled";
 
   const [listing, setListing] = useState<MarketplaceListing | null>(null);
   const [messages, setMessages] = useState<MarketplaceMessage[]>([]);
+  const [sellerAccount, setSellerAccount] = useState<SellerAccount | null>(null);
+  const [order, setOrder] = useState<MarketplaceOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
+
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const [buyerEmail, setBuyerEmail] = useState("");
   const [messageText, setMessageText] = useState("Hi, is this still available?");
@@ -67,6 +80,8 @@ export function ListingDetailClient() {
         const payload = (await response.json()) as {
           listing?: MarketplaceListing;
           messages?: MarketplaceMessage[];
+          sellerAccount?: SellerAccount | null;
+          order?: MarketplaceOrder | null;
           error?: string;
         };
 
@@ -78,6 +93,8 @@ export function ListingDetailClient() {
         } else {
           setListing(payload.listing);
           setMessages(payload.messages ?? []);
+          setSellerAccount(payload.sellerAccount ?? null);
+          setOrder(payload.order ?? null);
           setLoadError(null);
           setNowMs(Date.now());
         }
@@ -96,6 +113,36 @@ export function ListingDetailClient() {
       active = false;
     };
   }, [listingId]);
+
+  async function handleBuyNow() {
+    if (!listing) return;
+    setCheckoutError(null);
+    setCheckingOut(true);
+
+    try {
+      const response = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listingId: listing.id }),
+      });
+
+      const payload = (await response.json()) as {
+        url?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.url) {
+        setCheckoutError(payload.error ?? "Could not start Stripe Checkout.");
+        setCheckingOut(false);
+        return;
+      }
+
+      window.location.assign(payload.url);
+    } catch {
+      setCheckoutError("Network error while connecting to Stripe Checkout.");
+      setCheckingOut(false);
+    }
+  }
 
   async function handleSendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -198,6 +245,15 @@ export function ListingDetailClient() {
           </div>
         ) : null}
 
+        {checkoutCancelled ? (
+          <div
+            role="status"
+            className="mb-5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-sm font-medium text-[#92400E]"
+          >
+            Checkout was cancelled. No payment was processed and the item is still available.
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.35fr_1fr]">
             <div className="aspect-square w-full animate-pulse rounded-xl bg-[#E4E6EB]" />
@@ -259,9 +315,19 @@ export function ListingDetailClient() {
             {/* Right column: Details + Seller + Message Seller */}
             <div className="space-y-5">
               <section className="rounded-xl border border-[#DCE1E8] bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] sm:p-6">
-                <div className="inline-flex items-center gap-1 rounded-full bg-[#E7F3FF] px-2.5 py-1 text-xs font-semibold text-[#1877F2]">
-                  <Tag className="h-3 w-3" aria-hidden="true" />
-                  <span>{listing.category}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center gap-1 rounded-full bg-[#E7F3FF] px-2.5 py-1 text-xs font-semibold text-[#1877F2]">
+                    <Tag className="h-3 w-3" aria-hidden="true" />
+                    <span>{listing.category}</span>
+                  </div>
+                  {listing.status === "sold" ? (
+                    <span
+                      data-testid="detail-sold-badge"
+                      className="inline-flex items-center rounded-full bg-[#111827] px-2.5 py-1 text-xs font-bold tracking-wide text-white uppercase"
+                    >
+                      Sold
+                    </span>
+                  ) : null}
                 </div>
 
                 <h1
@@ -285,6 +351,98 @@ export function ListingDetailClient() {
                     {listing.location}
                   </span>
                 </p>
+
+                {/* Stripe Connect Purchase / Sold Panel */}
+                <div className="mt-5 border-t border-[#E5E7EB] pt-4">
+                  {listing.status === "sold" ? (
+                    <div
+                      data-testid="sold-status-panel"
+                      className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5"
+                    >
+                      <p className="text-sm font-bold text-[#111827]">
+                        This item has been sold
+                      </p>
+                      <p className="mt-1 text-xs text-[#65676B]">
+                        Payment was confirmed via Stripe Connect and recorded in Supabase.
+                        {order
+                          ? ` Total paid: ${formatCentsUsd(order.amount_cents)} (10% platform fee: ${formatCentsUsd(order.platform_fee_cents)}).`
+                          : ""}
+                      </p>
+                    </div>
+                  ) : sellerAccount?.onboarding_complete &&
+                    calculateStripeAmounts(listing.price).amountCents >=
+                      MIN_STRIPE_CHECKOUT_CENTS ? (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleBuyNow()}
+                        disabled={checkingOut}
+                        data-testid="buy-now-button"
+                        className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#0F766E] px-4 text-sm font-semibold text-white shadow-xs transition-all duration-150 hover:bg-[#0D665F] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65"
+                      >
+                        {checkingOut ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            <span>Opening Stripe Checkout...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CreditCard className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              Buy Now · {formatListingPrice(listing.price)}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      <p className="flex items-center gap-1.5 text-xs text-[#65676B]">
+                        <ShieldCheck
+                          className="h-4 w-4 shrink-0 text-[#0F766E]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Paid directly to seller via Stripe Connect (10% platform fee:{" "}
+                          {formatCentsUsd(
+                            calculateStripeAmounts(listing.price).platformFeeCents
+                          )}
+                          ).
+                        </span>
+                      </p>
+
+                      {checkoutError ? (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#991B1B]"
+                        >
+                          {checkoutError}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div
+                      data-testid="checkout-unavailable-panel"
+                      className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5"
+                    >
+                      <p className="text-xs font-semibold text-[#374151]">
+                        {listing.price <= 0
+                          ? "Free local pickup item — message the seller below to coordinate."
+                          : "Direct Buy Now is not enabled for this listing yet."}
+                      </p>
+                      {listing.price > 0 ? (
+                        <p className="mt-1 text-xs text-[#65676B]">
+                          Are you the seller?{" "}
+                          <Link
+                            href={`/connect?email=${encodeURIComponent(listing.seller_email)}`}
+                            className="font-semibold text-[#1877F2] hover:underline"
+                          >
+                            Connect with Stripe
+                          </Link>{" "}
+                          to accept instant payments.
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
 
                 <div className="mt-5 border-t border-[#E5E7EB] pt-4">
                   <h2 className="text-xs font-semibold tracking-wide text-[#65676B] uppercase">

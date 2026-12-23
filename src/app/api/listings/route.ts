@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   let query = supabase
     .from("listings")
     .select(
-      "id, title, description, price, category, seller_email, image_url, location, created_at, updated_at"
+      "id, title, description, price, category, seller_email, image_url, location, status, sold_at, created_at, updated_at"
     )
     .order("created_at", { ascending: false })
     .limit(200);
@@ -38,7 +38,13 @@ export async function GET(request: NextRequest) {
     query = query.eq("category", category);
   }
 
-  const { data, error } = await query;
+  const [{ data, error }, { data: readySellers }] = await Promise.all([
+    query,
+    supabase
+      .from("seller_accounts")
+      .select("email")
+      .eq("onboarding_complete", true),
+  ]);
   if (error) {
     return NextResponse.json(
       { error: `Failed to fetch listings: ${error.message}` },
@@ -46,9 +52,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const readyEmailSet = new Set(
+    ((readySellers ?? []) as Array<{ email: string }>).map((row) =>
+      row.email.toLowerCase()
+    )
+  );
+
   const normalized = ((data ?? []) as MarketplaceListing[]).map((row) => ({
     ...row,
     price: Number(row.price),
+    status: row.status ?? "available",
+    sold_at: row.sold_at ?? null,
+    seller_stripe_ready: readyEmailSet.has(row.seller_email.toLowerCase()),
   }));
 
   const listings = filterAndSortListings(normalized, {
@@ -117,7 +132,7 @@ export async function POST(request: NextRequest) {
       image_url: imageUrl,
     })
     .select(
-      "id, title, description, price, category, seller_email, image_url, location, created_at, updated_at"
+      "id, title, description, price, category, seller_email, image_url, location, status, sold_at, created_at, updated_at"
     )
     .single();
 

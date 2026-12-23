@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Search, Store, X } from "lucide-react";
+import { CreditCard, Plus, Search, Store, X } from "lucide-react";
 import type { RealtimeState } from "@/hooks/useListings";
 
 interface MarketplaceHeaderProps {
@@ -90,6 +90,16 @@ export function MarketplaceHeader({
               <span>{realtimeState === "live" ? "Live" : "Sync"}</span>
             </div>
           ) : null}
+
+          <Link
+            href="/connect"
+            data-testid="header-connect-stripe"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#DCE1E8] bg-white px-3 py-2 text-sm font-semibold text-[#1F2937] transition-all duration-150 hover:border-[#CBD5E1] hover:bg-[#F3F4F6] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877F2]"
+          >
+            <CreditCard className="h-4 w-4 text-[#1877F2]" aria-hidden="true" />
+            <span className="hidden sm:inline">Connect with Stripe</span>
+            <span className="sm:hidden">Sell</span>
+          </Link>
 
           <Link
             href="/create"

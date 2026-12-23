@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildListingImagePath,
+  calculateStripeAmounts,
   filterAndSortListings,
+  formatCentsUsd,
   formatListingPrice,
   formatRelativeTime,
   getSellerDisplayName,
+  isValidCheckoutSessionId,
+  isValidStripeAccountId,
   mergeListing,
   sortMarketplaceCategories,
   validateImageMeta,
@@ -91,6 +95,8 @@ test("filterAndSortListings and mergeListing filter by category, keyword, and so
       seller_email: "a@example.com",
       image_url: null,
       location: "Palo Alto, CA",
+      status: "available",
+      sold_at: null,
       created_at: "2026-12-23T08:00:00Z",
       updated_at: "2026-12-23T08:00:00Z",
     },
@@ -103,6 +109,8 @@ test("filterAndSortListings and mergeListing filter by category, keyword, and so
       seller_email: "b@example.com",
       image_url: null,
       location: "Stanford, CA",
+      status: "available",
+      sold_at: null,
       created_at: "2026-12-23T09:00:00Z",
       updated_at: "2026-12-23T09:00:00Z",
     },
@@ -154,4 +162,24 @@ test("sortMarketplaceCategories orders by item count descending then A-Z", () =>
   assert.equal(ordered[2], "Vehicles");
   assert.equal(ordered[3], "Apparel");
   assert.equal(ordered[4], "Classifieds");
+});
+
+test("calculateStripeAmounts, formatCentsUsd, and Stripe ID validators work accurately", () => {
+  const split = calculateStripeAmounts(48);
+  assert.equal(split.amountCents, 4800);
+  assert.equal(split.platformFeeCents, 480);
+  assert.equal(split.sellerPayoutCents, 4320);
+
+  const odd = calculateStripeAmounts(99.95);
+  assert.equal(odd.amountCents, 9995);
+  assert.equal(odd.platformFeeCents, 1000);
+  assert.equal(odd.sellerPayoutCents, 8995);
+
+  assert.equal(formatCentsUsd(4800), "$48.00");
+  assert.equal(formatCentsUsd(480), "$4.80");
+
+  assert.equal(isValidStripeAccountId("acct_1NabcDEF12345"), true);
+  assert.equal(isValidStripeAccountId("bad_123"), false);
+  assert.equal(isValidCheckoutSessionId("cs_test_a1B2c3_xyz"), true);
+  assert.equal(isValidCheckoutSessionId("pi_123"), false);
 });

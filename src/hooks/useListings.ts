@@ -104,8 +104,36 @@ export function useListings() {
           const normalized: MarketplaceListing = {
             ...incoming,
             price: Number(incoming.price),
+            status: incoming.status ?? "available",
+            sold_at: incoming.sold_at ?? null,
           };
           setListings((prev) => mergeListing(prev, normalized));
+          setNowMs(Date.now());
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "listings",
+        },
+        (payload) => {
+          if (!active) return;
+          const updated = payload.new as MarketplaceListing;
+          if (!updated || typeof updated.id !== "string") return;
+          setListings((prev) =>
+            prev.map((item) =>
+              item.id === updated.id
+                ? {
+                    ...item,
+                    status: updated.status ?? item.status,
+                    sold_at: updated.sold_at ?? item.sold_at,
+                    updated_at: updated.updated_at ?? item.updated_at,
+                  }
+                : item
+            )
+          );
           setNowMs(Date.now());
         }
       )

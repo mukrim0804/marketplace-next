@@ -8,6 +8,8 @@ export const MAX_MESSAGE_LENGTH = 1000;
 export const MIN_MESSAGE_LENGTH = 2;
 export const MAX_PRICE = 9_999_999.99;
 export const DEFAULT_LOCATION = "Palo Alto, CA";
+export const PLATFORM_FEE_RATE = 0.1;
+export const MIN_STRIPE_CHECKOUT_CENTS = 50;
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
@@ -40,6 +42,7 @@ export const MARKETPLACE_CATEGORIES = [
 export type MarketplaceCategory = (typeof MARKETPLACE_CATEGORIES)[number];
 
 export type ListingSortOption = "newest" | "price_asc" | "price_desc";
+export type ListingStatus = "available" | "sold";
 
 export interface MarketplaceListing {
   readonly id: string;
@@ -50,8 +53,36 @@ export interface MarketplaceListing {
   readonly seller_email: string;
   readonly image_url: string | null;
   readonly location: string;
+  readonly status: ListingStatus;
+  readonly sold_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  readonly seller_stripe_ready?: boolean;
+}
+
+export interface SellerAccount {
+  readonly email: string;
+  readonly stripe_account_id: string;
+  readonly onboarding_complete: boolean;
+  readonly charges_enabled: boolean;
+  readonly payouts_enabled: boolean;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export interface MarketplaceOrder {
+  readonly id: string;
+  readonly listing_id: string;
+  readonly stripe_checkout_session_id: string;
+  readonly stripe_payment_intent_id: string | null;
+  readonly stripe_account_id: string;
+  readonly seller_email: string;
+  readonly buyer_email: string;
+  readonly amount_cents: number;
+  readonly platform_fee_cents: number;
+  readonly currency: string;
+  readonly status: "paid" | "pending" | "refunded";
+  readonly created_at: string;
 }
 
 export interface MarketplaceMessage {
@@ -106,9 +137,41 @@ export interface MessageValidationResult {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STRIPE_ACCOUNT_REGEX = /^acct_[A-Za-z0-9]+$/;
+const STRIPE_SESSION_REGEX = /^cs_[A-Za-z0-9_]+$/;
 
 export function isValidUuid(value: string): boolean {
   return UUID_REGEX.test(value.trim());
+}
+
+export function isValidStripeAccountId(value: string): boolean {
+  return STRIPE_ACCOUNT_REGEX.test(value.trim());
+}
+
+export function isValidCheckoutSessionId(value: string): boolean {
+  return STRIPE_SESSION_REGEX.test(value.trim());
+}
+
+export function calculateStripeAmounts(priceDollars: number): {
+  readonly amountCents: number;
+  readonly platformFeeCents: number;
+  readonly sellerPayoutCents: number;
+} {
+  const safeDollars = Number.isFinite(priceDollars) && priceDollars > 0 ? priceDollars : 0;
+  const amountCents = Math.round(safeDollars * 100);
+  const platformFeeCents = Math.round(amountCents * PLATFORM_FEE_RATE);
+  const sellerPayoutCents = Math.max(0, amountCents - platformFeeCents);
+  return { amountCents, platformFeeCents, sellerPayoutCents };
+}
+
+export function formatCentsUsd(cents: number): string {
+  const safeCents = Number.isFinite(cents) ? cents : 0;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(safeCents / 100);
 }
 
 export function isValidEmail(value: string): boolean {
